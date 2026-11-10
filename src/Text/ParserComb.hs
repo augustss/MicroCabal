@@ -86,7 +86,6 @@ instance Monad (Prsr tm t) where
             lfs = map (\ (Many _ lf) -> lf) ms
             rrs = [ r | Many rs _ <- ms, r <- rs ]
         in  Many rrs (longests (plf : lfs))
-  return = pure
 
 instance TokenMachine tm t => MonadFail (Prsr tm t) where
   fail m = P $ \ ts -> Many [] (LastFail (tmLeft ts) (firstToken ts) [m])
