@@ -59,16 +59,22 @@ initDB env = do
     message env 0 $ "Creating GHC package db " ++ dir
     cmd env $ "ghc-pkg init " ++ dir
 
-ghcExists :: Env -> PackageName -> IO Bool
+-- Returns Nothing if the package exists, otherwise an error message.
+ghcExists :: Env -> PackageName -> IO (Maybe String)
 ghcExists env pkgname = do
   -- First try with globally installed GHC packages.
   ok <- tryCmd env $ "ghc-pkg describe >/dev/null 2>/dev/null " ++ pkgname
   if ok then
-    return True
+    return Nothing
    else do
     -- Try with packages installed wikh mcabal
     dir <- getGhcDir env
-    tryCmd env $ "ghc-pkg --package-db=" ++ dir ++ " describe >/dev/null 2>/dev/null " ++ pkgname
+    ok' <- tryCmd env $ "ghc-pkg --package-db=" ++ dir ++ " describe >/dev/null 2>/dev/null " ++ pkgname
+    return $
+      if ok' then
+        Nothing
+      else
+        Just $ "package " ++ pkgname ++ " is not known to ghc-pkg, neither globally nor in " ++ dir
 
 setupStdArgs :: Env -> [Field] -> IO [String]
 setupStdArgs env flds = do

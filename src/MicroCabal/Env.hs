@@ -37,7 +37,8 @@ data Backend = Backend {
   compilerVersion:: Version,                                -- numeric version, e.g., makeVersion [9,8,2]
   compiler       :: String,                                 -- name&version, e.g., "ghc-9.8.2"
   compilerExe    :: String,                                 -- name of binary
-  doesPkgExist   :: Env -> PackageName        -> IO Bool,   -- is the package available in the database?
+  doesPkgExist   :: Env -> PackageName -> IO (Maybe String), -- is the package available in the database?
+                                                            -- Nothing if it is, otherwise an error message
   patchDepends   :: Env -> Cabal -> Cabal,                  -- patch dependencies
   patchName      :: Env -> (Name, Version) -> (Name, Version), -- patch package name
   buildPkgExe    :: Env -> Section -> Section -> IO FilePath,  -- build executable the current directory
