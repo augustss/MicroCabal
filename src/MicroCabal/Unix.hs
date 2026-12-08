@@ -36,25 +36,25 @@ tryCmd env s = catch (cmd env s >> return True) f
         f _ = return False
 
 cmdOut :: Env -> String -> IO String
-cmdOut env s = do
-  (fn, h) <- tmpFile
-  hClose h
+cmdOut env s = withTmpFile $ \ fn -> do
   cmd env $ s ++ " >" ++ fn
-  o <- readFile fn
-  removeFile fn
-  return o
+  readFile fn
 
 tryCmdOut :: Env -> String -> IO (Maybe String)
-tryCmdOut env s = do
-  (fn, h) <- tmpFile
-  hClose h
+tryCmdOut env s = withTmpFile $ \ fn -> do
   b <- tryCmd env $ s ++ " >" ++ fn ++ " 2>/dev/null"
-  if b then do
-    o <- readFile fn
-    removeFile fn
-    return (Just o)
+  if b then
+    Just <$> readFile fn
    else
     return Nothing
+
+-- Run an action with the name of a fresh temporary file.
+-- The file is removed afterwards, also when the action fails.
+withTmpFile :: (FilePath -> IO a) -> IO a
+withTmpFile io = do
+  (fn, h) <- tmpFile
+  hClose h
+  io fn `finally` removeFile fn
 
 tmpFile :: IO (String, Handle)
 tmpFile = do
