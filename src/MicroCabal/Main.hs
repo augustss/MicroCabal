@@ -191,7 +191,7 @@ distPkgs =
   , StackagePackage "unix"         (makeVersion [2,8,7,0])    False []
   , StackagePackage "xhtml"        (makeVersion [3000,2,2,1]) False []
 -- 
-  , StackagePackage "canvhs"       (makeVersion [0,2,0,1])    False []
+  , StackagePackage "canvhs"       (makeVersion [0,2,2,0])    False []
   ]
 
 -----------------------------------------
@@ -378,15 +378,17 @@ buildForeignLib env glob sect@(Section _ name flds) = do
 checkDep :: Env -> PackageName -> IO ()
 checkDep env pkg = do
   let bend = backend env
-  b <- doesPkgExist bend env pkg
-  when (not b) $
-    if recursive env then do
-      let env' = env { depth = depth env + 1 }
-      preserveCurrentDirectory $
-        cmdInstallLib env' [pkg]
-      message env 0 "Return to building target"
-    else
-      error $ "dependency not installed: " ++ pkg
+  merr <- doesPkgExist bend env pkg
+  case merr of
+    Nothing -> return ()
+    Just msg ->
+      if recursive env then do
+        let env' = env { depth = depth env + 1 }
+        preserveCurrentDirectory $
+          cmdInstallLib env' [pkg]
+        message env 0 "Return to building target"
+      else
+        error $ "dependency not installed: " ++ pkg ++ "\n" ++ msg
 
 -- If there is no section, except the global one, then just make a
 -- library section.

@@ -50,10 +50,22 @@ initDB env = do
   mkdir env dir 
 
 -- Check for existence of a package by doing 'mhs -Lpkg'.
-mhsExists :: Env -> PackageName -> IO Bool
-mhsExists _ pkgName | Just _ <- lookup pkgName builtinPackages = return True
-mhsExists env pkgName = isJust <$> getPackageVersionM env pkgName
-  
+-- Returns Nothing if the package exists, otherwise an error message.
+mhsExists :: Env -> PackageName -> IO (Maybe String)
+mhsExists _ pkgName | Just _ <- lookup pkgName builtinPackages = return Nothing
+mhsExists env pkgName = do
+  mv <- getPackageVersionM env pkgName
+  case mv of
+    Just _ -> return Nothing
+    Nothing -> do
+      -- Explain the failure by listing what mhs can see.
+      let list = mhsFlags env ++ " -L"
+      mout <- tryCmdOut env list
+      return $ Just $
+        case mout of
+          Just out -> "package " ++ pkgName ++ " is not known to mhs, '" ++ list ++ "' gives:\n" ++ out
+          Nothing  -> compilerExe (backend env) ++ " could not be found"
+
 -- XXX These packages are part of mhs.
 -- The version numbers are totally fake;
 -- they are from GHC.
@@ -241,7 +253,7 @@ mhsPatchName _ nv = nv
 
 mhsPackages :: [(Name, (Name, Version))]
 mhsPackages =
-  [ ("array",  ("array-mhs",  makeVersion [0,5,8,0]))
+  [ ("array",  ("array-mhs",  makeVersion [0,5,8,1]))
   , ("random", ("random-mhs", makeVersion [1,3,2,2]))
   ]
 
