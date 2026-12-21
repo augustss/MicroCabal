@@ -15,6 +15,7 @@ import Control.Exception
 import Data.Maybe
 import System.Directory
 import System.Environment
+import System.Info(os)
 import System.IO
 import System.Process(callCommand)
 import MicroCabal.Env
@@ -132,8 +133,12 @@ quoteArgs = unwords . map quoteArg
 
 -- Quote an argument for the platform shell.
 quoteArg :: String -> String
-quoteArg | _isWindows = quoteWin
-         | otherwise  = quoteUnix
+quoteArg | isWindows = quoteWin
+         | otherwise = quoteUnix
+
+-- GHC says "mingw32", mhs says "mingw32" or "windows".
+isWindows :: Bool
+isWindows = os `elem` ["mingw32", "windows"]
 
 quoteUnix :: String -> String
 quoteUnix s = '\'' : concatMap esc s ++ "'"
@@ -148,7 +153,3 @@ quoteWin s = '"' : go 0 s
     go n ('\\':r) = go (n + 1) r
     go n ('"':r)  = replicate (2 * n + 1) '\\' ++ '"' : go 0 r
     go n (c:r)    = replicate n '\\' ++ c : go 0 r
-
-needsWinQuote :: String -> Bool
-needsWinQuote "" = True
-needsWinQuote s  = any (`elem` " \t\n\v\"&<>()@^|") s
