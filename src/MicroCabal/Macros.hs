@@ -9,14 +9,15 @@ genPkgVersionMacros pkgs =
     fixchar '-' = '_'
     fixchar c = c
 
+-- The necessary quoting happens in the backend
 generateMacros :: String -> Version -> [String]
 generateMacros name version =
-  [ concat [ "'-DVERSION_", name, "=", show (showVersion version), "'" ]
-  , concat [ "'-DMIN_VERSION_", name, "(x,y,z)=("
+  [ concat [ "-DVERSION_", name, "=", show (showVersion version)]
+  , concat [ "-DMIN_VERSION_", name, "(x,y,z)=("
            , "(x)<", major1, "||"
            , "(x)==", major1, "&&(y)<", major2, "||"
            , "(x)==", major1, "&&(y)==", major2, "&&(z)<=", minor
-           , ")'"
+           , ")"
            ]
   ]
   where

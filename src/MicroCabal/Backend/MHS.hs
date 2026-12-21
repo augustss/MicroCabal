@@ -36,7 +36,7 @@ mhsBackend env = do
 
 mhsNameVers :: Env -> IO (String, Version)
 mhsNameVers env = do
-  v <- readVersion . takeWhile (/= '\n') <$> mhsOut env "--numeric-version"
+  v <- readVersion . takeWhile (/= '\n') <$> mhsOut env ["--numeric-version"]
   return ("mhs", v)
 
 getMhsDir :: Env -> IO FilePath
@@ -47,7 +47,7 @@ getMhsDir env = do
 initDB :: Env -> IO ()
 initDB env = do
   dir <- (</> "packages") <$>getMhsDir env
-  mkdir env dir 
+  mkdir env dir
 
 -- Check for existence of a package by doing 'mhs -Lpkg'.
 -- Returns Nothing if the package exists, otherwise an error message.
@@ -142,10 +142,10 @@ mhsBuildExe env (Section _ _ gflds) (Section _ name flds) = do
   mkdir env $ distDir env </> binMhs
   mainIs' <- findMainIs env srcDirs mainIs
   stdArgs <- setupStdArgs env flds
-  let args    = unwords $ stdArgs ++
-                          csrc ++
-                          jsrc ++
-                          ["-z", "-a.","-o" ++ bin, mainIs']
+  let args = stdArgs ++
+             csrc ++
+             jsrc ++
+             ["-z", "-a.","-o" ++ bin, mainIs']
   message env 0 $ "Build " ++ bin ++ " with mhs"
   mhs env args
   return bin
@@ -153,14 +153,14 @@ mhsBuildExe env (Section _ _ gflds) (Section _ name flds) = do
 mhsFlags :: Env -> String
 mhsFlags env = compilerExe (backend env) ++ maybe "" (\ p -> " -a'" ++ p ++ "'") (pkgPath env)
 
-mhs :: Env -> String -> IO ()
+mhs :: Env -> [String] -> IO ()
 mhs env args = do
   let flg = if verbose env == 1 then "-l " else if verbose env > 1 then "-v " else ""
-  cmd env $ mhsFlags env ++ " " ++ flg ++ args
+  cmd env $ mhsFlags env ++ " " ++ flg ++ quoteArgs args
 
-mhsOut :: Env -> String -> IO String
+mhsOut :: Env -> [String] -> IO String
 mhsOut env args =
-  cmdOut env $ mhsFlags env ++ " " ++ args
+  cmdOut env $ mhsFlags env ++ " " ++ quoteArgs args
 
 findMainIs :: Env -> [FilePath] -> FilePath -> IO FilePath
 findMainIs _ [] fn = error $ "cannot find " ++ show fn
@@ -180,7 +180,7 @@ mhsBuildForeignLib env (Section _ _ glob) (Section _ name flds) = do
       vers = getVersion glob "version"
       namever = name ++ "-" ++ showVersion vers
       pkgfn = distDir env </> "lib" ++ namever ++ ".so"
-      args = unwords $ ["-c", "-optc", "--shared", "-optc", "-fPIC", "-o" ++ pkgfn] ++ stdArgs ++ omdls
+      args = ["-c", "-optc", "--shared", "-optc", "-fPIC", "-o" ++ pkgfn] ++ stdArgs ++ omdls
   mhs env args
 
 mhsBuildLib :: Env -> Section -> Section -> IO ()
@@ -194,19 +194,19 @@ mhsBuildLib env (Section _ _ glob) (Section _ name flds) = do
       pkgfn = distDir env ++ "/" ++ namever ++ ".pkg"
       cs  = getFieldStrings flds [] "c-sources"
       ldf = getFieldStrings flds [] "extra-libraries"
-      args = unwords $ map ("-optc " ++) cs ++
-                       map ("-optl -l" ++) ldf ++
-                       ["-P" ++ namever,
-                        "-o" ++ pkgfn] ++
-                       stdArgs ++
-                       ["-a."] ++
-                       mdls
+      args = map ("-optc " ++) cs ++
+             map ("-optl -l" ++) ldf ++
+             ["-P" ++ namever,
+              "-o" ++ pkgfn] ++
+             stdArgs ++
+             ["-a."] ++
+             mdls
       isMdl (' ':_) = True   -- Relies on -L output format
       isMdl _ = False
   when (null mdls) $
-    message env (-1) "Warning: exposed-modules is empty"  
+    message env (-1) "Warning: exposed-modules is empty"
   mhs env args
-  pkgmdls <- words . unlines . filter isMdl . lines <$> mhsOut env ("-L" ++ pkgfn)
+  pkgmdls <- words . unlines . filter isMdl . lines <$> mhsOut env ["-L" ++ pkgfn]
   let bad = pkgmdls \\ (mdls ++ omdls)
   when (not (null bad)) $ do
     message env (-1) "Warning: package modules not mentioned in exposed-modules nor other-modules"
@@ -225,7 +225,7 @@ mhsInstallLib env (Section _ _ glob) (Section _ name _) = do
   let vers = getVersion glob "version"
       namever = distDir env ++ "/" ++ name ++ "-" ++ showVersion vers
   dir <- getMhsDir env
-  mhs env $ "-Q " ++ namever ++ ".pkg " ++ dir
+  mhs env ["-Q", namever ++ ".pkg", dir]
 
 ---
 

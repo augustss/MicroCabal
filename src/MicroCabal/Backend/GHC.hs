@@ -116,8 +116,8 @@ ghcBuildExe env _ (Section _ name flds) = do
   mkdir env $ distDir env </> binGhc
   mainIs' <- findMainIs env srcDirs mainIs
   stdArgs <- setupStdArgs env flds
-  let args    = unwords $ ["-O"] ++ stdArgs ++ ["-o", bin, "--make", mainIs'] ++
-                [ ">/dev/null" | verbose env <= 0 ]
+  let args = quoteArgs (["-O"] ++ stdArgs ++ ["-o", bin, "--make", mainIs']) ++
+             (if verbose env <= 0 then ">/dev/null" else "")
   message env 0 $ "Building executable " ++ bin ++ " with ghc"
   ghc env args
   return bin
@@ -151,11 +151,11 @@ ghcBuildLib env (Section _ _ glob) (Section _ name flds) = do
       omdls = getOtherModules flds
       mdls = emdls ++ omdls
       ver  = getVersion glob "version"
-      args = unwords $ ["-O"] ++ stdArgs ++
+      args = quoteArgs (["-O"] ++ stdArgs ++
                        ["--make", "-no-link", "-this-unit-id", key ] ++
                        ["-fbuilding-cabal-package", "-static" ] ++
-                       mdls ++
-                       [ ">/dev/null" | verbose env <= 0 ]
+                       mdls) ++
+                       (if verbose env <= 0 then ">/dev/null" else "")
       key = name ++ "-" ++ showVersion ver ++ "-mcabal"
   if null mdls then
     message env 0 $ "Building library " ++ name ++ " with ghc skipped, no modules"

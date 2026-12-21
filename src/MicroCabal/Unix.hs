@@ -9,6 +9,7 @@ module MicroCabal.Unix(
   copyFiles,
   preserveCurrentDirectory,
   (</>),
+  quoteArgs,
   ) where
 import Control.Exception
 import Data.Maybe
@@ -24,7 +25,7 @@ newtype GitRef = GitRef String
 
 cmd :: Env -> String -> IO ()
 cmd env s = do
-  message env 2 $ "cmd: " ++ s
+  message env 1 $ "cmd: " ++ s
   if dryRun env then
     putStrLn s
    else
@@ -122,3 +123,32 @@ gitClone env dir (URL repo) Nothing =
 
 (</>) :: FilePath -> FilePath -> FilePath
 x </> y = x ++ "/" ++ y
+
+-----
+
+-- Quote and join arguments
+quoteArgs :: [String] -> String
+quoteArgs = unwords . map quoteArg
+
+-- Quote an argument for the platform shell.
+quoteArg :: String -> String
+quoteArg | _isWindows = quoteWin
+         | otherwise  = quoteUnix
+
+quoteUnix :: String -> String
+quoteUnix s = '\'' : concatMap esc s ++ "'"
+  where
+    esc '\'' = "'\\''"
+    esc c    = [c]
+
+quoteWin :: String -> String
+quoteWin s = '"' : go 0 s
+  where
+    go n []       = replicate (2 * n) '\\' ++ "\""
+    go n ('\\':r) = go (n + 1) r
+    go n ('"':r)  = replicate (2 * n + 1) '\\' ++ '"' : go 0 r
+    go n (c:r)    = replicate n '\\' ++ c : go 0 r
+
+needsWinQuote :: String -> Bool
+needsWinQuote "" = True
+needsWinQuote s  = any (`elem` " \t\n\v\"&<>()@^|") s
