@@ -1,5 +1,7 @@
 module MicroCabal.Main where
 import Control.Monad
+import Data.Char(toLower)
+import Data.IORef
 import Data.List
 import Data.Maybe
 import Data.Version
@@ -255,8 +257,12 @@ findCabalFile _env = do
     xs  -> error $ "multiple PKG.cabal files: " ++ show xs
 
 cmdBuild :: Env -> [String] -> IO ()
-cmdBuild env [] = build env
-cmdBuild env [apkg] = do
+cmdBuild env args = void $ buildCmd env args
+
+-- Returns the Cabal flag assignment that was used.
+buildCmd :: Env -> [String] -> IO [(Name, Bool)]
+buildCmd env [] = build env
+buildCmd env [apkg] = do
   let pkg = fst $ patchName (backend env) env (apkg, undefined)
   message env 0 $ "Build package " ++ pkg
   st <- getPackageInfo env pkg
@@ -268,11 +274,11 @@ cmdBuild env [apkg] = do
   message env 0 $ "Building in " ++ dir
   let dir' = maybe dir (dir </>) (subDir env)
   setCurrentDirectory dir'
-  cmdBuild env []
-cmdBuild _ _ = usage
+  buildCmd env []
+buildCmd _ _ = usage >> return []
 
 cmdTest :: Env -> [String] -> IO ()
-cmdTest env [] = build env { targets = TgtTst : targets env }
+cmdTest env [] = void $ build env { targets = TgtTst : targets env }
 cmdTest _ _ = usage
 
 getGlobal :: Cabal -> Section
@@ -304,15 +310,13 @@ createPathFile env gsect@(Section _ _ glob) = do
     "getDataDir :: IO FilePath; getDataDir = return " ++ show dataDir ++ "\n" ++
     "getDataFileName :: FilePath -> IO FilePath; getDataFileName name = fmap (++ '/' : name) getDataDir\n"
 
-build :: Env -> IO ()
+-- Build in the current directory.
+-- Returns the Cabal flag assignment that was used, so a following
+-- install can use the same one.
+build :: Env -> IO [(Name, Bool)]
 build env = do
-  fn <- findCabalFile env
-  rfile <- readFile fn
-  let comp = backendNameVers (backend env)
-  let cbl = parseCabal fn rfile
-      info = FlagInfo { os = I.os, arch = I.arch, flags = eflags env, impl = comp }
-      ncbl@(Cabal sects) = normalizeAndPatch env info cbl
-      glob = getGlobal ncbl
+  (fs, cbl, ncbl@(Cabal sects)) <- loadCabal env
+  let glob = getGlobal ncbl
       sectLib s@(Section "library"         _ _) | TgtLib `elem` targets env && isBuildable s = buildLib env glob s
       sectLib s@(Section "foreign-library" _ _) | TgtFor `elem` targets env && isBuildable s = buildForeignLib env glob s
       sectLib _ = return Nothing
@@ -327,6 +331,93 @@ build env = do
   localLibs <- catMaybes <$> mapM sectLib sects'
   mapM_ (sectExe localLibs) sects'
   mapM_ (sectTst localLibs) sects'
+  return fs
+
+-- Read, parse, and normalize the Cabal file in the current directory.
+-- Returns the flag assignment used, the parsed file, and the normalized file.
+loadCabal :: Env -> IO ([(Name, Bool)], Cabal, Cabal)
+loadCabal env = do
+  fn <- findCabalFile env
+  rfile <- readFile fn
+  let comp = backendNameVers (backend env)
+      cbl = parseCabal fn rfile
+      norm fs = normalizeAndPatch env FlagInfo { os = I.os, arch = I.arch, flags = fs, impl = comp } cbl
+  fs <- resolveFlags env cbl norm
+  return (fs, cbl, norm fs)
+
+-- Max number of flag assignments to try.
+maxFlagTries :: Int
+maxFlagTries = 64
+
+-- Pick an assignment for the Cabal flags.
+-- Flags given by the user (-f) and flags declared 'manual: True' are fixed.
+-- The other flags start out with their default value, but if that leaves
+-- some dependency unavailable we try negating them, as Cabal does.
+-- Assignments with few negated flags are tried first.
+-- If no assignment works we use the defaults, and the build will report the problem.
+-- NOTE: This only checks if the packages are available, version ranges are ignored.
+resolveFlags :: Env -> Cabal -> ([(Name, Bool)] -> Cabal) -> IO [(Name, Bool)]
+resolveFlags env cbl norm = do
+  let user = [ (map toLower n, b) | (n, b) <- eflags env ]
+      free = [ d | d <- flagDecls cbl, not (flagManual d), isNothing (lookup (flagName d) user) ]
+      assign flips = user ++ [ (n, (n `elem` flips) /= b) | FlagDecl n b _ <- free ]
+      cands = take maxFlagTries $ concatMap (`combinations` map flagName free) [1 .. length free]
+  if null free then
+    return user
+   else do
+    cache <- newIORef []
+    let avail pkg = do
+          c <- readIORef cache
+          case lookup pkg c of
+            Just b -> return b
+            Nothing -> do
+              b <- isDepAvailable env pkg
+              modifyIORef cache ((pkg, b) :)
+              return b
+        missing flips = filterM (fmap not . avail) $ neededDeps env $ norm $ assign flips
+        try [] = return Nothing
+        try (flips:rest) = do
+          m <- missing flips
+          message env 1 $ "Trying flags " ++ showFlags (assign flips) ++ ", unavailable: " ++ unwords m
+          if null m then return (Just flips) else try rest
+    m0 <- missing []
+    if null m0 then
+      return (assign [])
+     else do
+      r <- try cands
+      case r of
+        Nothing -> return (assign [])
+        Just flips -> do
+          message env 0 $ "Unavailable dependencies: " ++ unwords m0 ++
+                          ", using flags " ++ showFlags [ nb | nb@(n, _) <- assign flips, n `elem` flips ]
+          return (assign flips)
+
+showFlags :: [(Name, Bool)] -> String
+showFlags = unwords . map (\ (n, b) -> (if b then '+' else '-') : n)
+
+-- All ways to pick k elements, in order.
+combinations :: Int -> [a] -> [[a]]
+combinations 0 _ = [[]]
+combinations _ [] = []
+combinations k (x:xs) = map (x:) (combinations (k-1) xs) ++ combinations k xs
+
+-- The packages needed to build the wanted targets.
+neededDeps :: Env -> Cabal -> [PackageName]
+neededDeps env (Cabal sects) =
+  nub [ p | s@(Section t _ flds) <- addMissing sects, Just tgt <- [lookup t sectTargets], tgt `elem` targets env,
+            isBuildable s, p <- getBuildDependsPkg flds, p `notElem` locals ]
+  where locals = [ n | Section "library" n _ <- sects ]
+        sectTargets = [("library", TgtLib), ("foreign-library", TgtFor), ("executable", TgtExe), ("test-suite", TgtTst)]
+
+-- Can the dependency be satisfied?  Either it is installed, or,
+-- for a recursive build, we know where to get it.
+isDepAvailable :: Env -> PackageName -> IO Bool
+isDepAvailable env pkg = do
+  merr <- doesPkgExist (backend env) env pkg
+  case merr of
+    Nothing -> return True
+    Just _ | recursive env -> any ((== pkg) . stName) <$> getPackageList env
+           | otherwise     -> return False
 
 isBuildable :: Section -> Bool
 isBuildable (Section _ _ flds) = getFieldBool True flds "buildable"
@@ -407,21 +498,17 @@ decodeGit io env args = io env args
 cmdInstall :: Env -> [String] -> IO ()
 cmdInstall env args = do
   -- The will build and change current directory
-  cmdBuild env args
-  install env
+  fs <- buildCmd env args
+  -- Use the flag assignment from the build, so the install agrees with it.
+  install env{ eflags = fs }
 
 cmdInstallLib :: Env -> [String] -> IO ()
 cmdInstallLib env args = cmdInstall env{ targets = [TgtLib] } args
 
 install :: Env -> IO ()
 install env = do
-  fn <- findCabalFile env
-  rfile <- readFile fn
-  let comp = backendNameVers (backend env)
-  let cbl = parseCabal fn rfile
-      info = FlagInfo { os = I.os, arch = I.arch, flags = eflags env, impl = comp }
-      ncbl@(Cabal sects) = normalizeAndPatch env info cbl
-      glob = getGlobal ncbl
+  (_, cbl, ncbl@(Cabal sects)) <- loadCabal env
+  let glob = getGlobal ncbl
       sect s@(Section "executable" _ _) | TgtExe `elem` targets env && isBuildable s = installExe env glob s
       sect s@(Section "library"    _ _) | TgtLib `elem` targets env && isBuildable s = installLib env glob s
       sect _ = return ()

@@ -21,6 +21,10 @@ test:	bin/mcabal
 	bin/mcabal parse ../MicroHs/cpphssrc/malcolm-wallace-universe/polyparse-1.12/polyparse.cabal
 	bin/mcabal parse ../MicroHs/cpphssrc/malcolm-wallace-universe/cpphs-1.20.9/cpphs.cabal
 	bin/mcabal parse ../Hackage/optparse-applicative-0.18.1.0/optparse-applicative.cabal
+	@echo "Automatic flag is negated when its dependency is unavailable"
+	cd tests/auto-flag && ../../bin/mcabal clean && ../../bin/mcabal build && ../../bin/mcabal clean
+	@echo "Manual flag is not negated, so this build must fail"
+	cd tests/manual-flag && ../../bin/mcabal clean && ! ../../bin/mcabal build 2>/dev/null && ../../bin/mcabal clean
 
 install: bin/mcabal
 	@mkdir -p ~/.mcabal/bin

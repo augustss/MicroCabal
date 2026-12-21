@@ -1,4 +1,4 @@
-module MicroCabal.Normalize(normalize) where
+module MicroCabal.Normalize(normalize, FlagDecl(..), flagDecls) where
 import Data.Char(toLower)
 import Data.Function
 import Data.List
@@ -50,11 +50,21 @@ libName (Cabal (g@(Section _ _ gs):ss)) = Cabal $ g : map set ss
         name = getFieldString gs "name"
 
 reduce :: FlagInfo -> Cabal -> Cabal
-reduce info c = reduce' (addFlags c) c
-  where addFlags (Cabal ss) = info{ flags = flags info ++ concatMap sect ss }
-        sect (Section "flag" n fs) = [(map toLower n, dflt fs)]
-        sect _ = []
-        dflt fs = head $ [ b | Field "default" (VBool b) <- fs ] ++ [True]
+reduce info c = reduce' info' c
+  where info' = info{ flags = [ (map toLower n, b) | (n, b) <- flags info ] ++
+                              [ (flagName d, flagDefault d) | d <- flagDecls c ] }
+
+-- A flag declaration.  The name is in lower case.
+data FlagDecl = FlagDecl
+  { flagName    :: Name
+  , flagDefault :: Bool    -- default: True
+  , flagManual  :: Bool    -- default: False, i.e., the flag may be negated to satisfy dependencies
+  }
+  deriving (Show)
+
+flagDecls :: Cabal -> [FlagDecl]
+flagDecls (Cabal ss) = [ FlagDecl (map toLower n) (bool True "default" fs) (bool False "manual" fs) | Section "flag" n fs <- ss ]
+  where bool d f fs = head $ [ b | Field f' (VBool b) <- fs, f' == f ] ++ [d]
 
 reduce' :: FlagInfo -> Cabal -> Cabal
 reduce' info = mapField red

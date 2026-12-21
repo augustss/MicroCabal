@@ -1,0 +1,21 @@
+cabal-version: 3.0
+name:          test-auto-flag
+version:       0.1.0.0
+build-type:    Simple
+
+-- The default value needs a package that does not exist,
+-- so the flag should automatically be negated.
+flag dep
+  description: Use the non-existent package.
+  default:     True
+
+library
+  exposed-modules:  AutoFlag
+  build-depends:    base
+  default-language: Haskell2010
+  extensions:       CPP
+  if flag(dep)
+    build-depends:  mcabal-no-such-package >= 1.0
+    cpp-options:    -DHAS_DEP=1
+  else
+    cpp-options:    -DHAS_DEP=0
