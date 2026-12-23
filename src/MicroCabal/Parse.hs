@@ -55,7 +55,10 @@ preLex = loop 0
 
 type P a = Prsr LexState Char a
 
-data LexState = LS Int [Int] [Char]
+data Layout = Indent Int Int | Brace
+  deriving (Show)
+
+data LexState = LS Int [Layout] [Char]
   deriving (Show)
 
 initLexState :: [Char] -> LexState
@@ -66,21 +69,33 @@ end = '\EOT'
 fieldSep :: Char
 fieldSep = '\FS'
 
+hasBrace :: [Layout] -> Bool
+hasBrace = any isBrace
+  where isBrace Brace = True
+        isBrace _     = False
+
 instance TokenMachine LexState Char where
 --  tmNextToken ls | trace ("tmNextToken: " ++ show ls) False = undefined
   tmNextToken ls@(LS _ [] []) = (end, ls)         -- ugly hack
-  tmNextToken (LS i (_:ks) []) = (fieldSep, LS i ks [])
+  tmNextToken (LS i (Indent _ _ : ks) []) = (fieldSep, LS i ks [])
+  tmNextToken ls@(LS _ (Brace : _) []) = (end, ls)
   tmNextToken (LS i [] (c:cs)) | c == '\n' = (c, LS     0 [] cs)
                                | otherwise = (c, LS (i+1) [] cs)
-  tmNextToken (LS i kks@(k:ks) (c:cs)) | c /= '\n' = (c, LS (i+1) kks cs)
-                                       | otherwise =
-    case skipEmpty cs of
-      Just cs' -> tmNextToken (LS i kks cs')
-      _ ->
-        let lead 0     _             = ('\n', LS 0 kks cs)              -- There are at least k leading spaces
-            lead j (x:xs) | x == ' ' = lead (j-1) xs                    -- Count spaces
-            lead _     _             = (fieldSep, LS 0 ks (c:cs))       -- Fewer than k spaces.  Generate FS, pop, and try again.
-        in  lead (k+1) cs
+  tmNextToken (LS i kks@(Brace : _) (c:cs)) | c == '\n' = (c, LS     0 kks cs)
+                                            | otherwise = (c, LS (i+1) kks cs)
+  tmNextToken (LS i kks@(Indent k d : ks) (c:cs))
+    | c == '{'                = (c, LS (i+1) (Indent k (d+1) : ks) cs)
+    | c == '}' && d > 0       = (c, LS (i+1) (Indent k (d-1) : ks) cs)
+    | c == '}' && hasBrace ks = (fieldSep, LS i ks (c:cs))
+    | c /= '\n'               = (c, LS (i+1) kks cs)
+    | otherwise =
+      case skipEmpty cs of
+        Just cs' -> tmNextToken (LS i kks cs')
+        _ ->
+          let lead 0     _             = ('\n', LS 0 kks cs)              -- There are at least k leading spaces
+              lead j (x:xs) | x == ' ' = lead (j-1) xs                    -- Count spaces
+              lead _     _             = (fieldSep, LS 0 ks (c:cs))       -- Fewer than k spaces.  Generate FS, pop, and try again.
+          in  lead (k+1) cs
   tmRawTokens (LS _ _ cs) = cs
 
 skipEmpty :: String -> Maybe String
@@ -89,8 +104,17 @@ skipEmpty s =
     cs@('\n':_) -> Just cs
     _ -> Nothing
 
-pushColumn :: P ()
-pushColumn = mapTokenState (\ (LS i ks cs) -> LS i (i:ks) cs)
+getColumn :: P Int
+getColumn = (\ (LS i _ _) -> i) <$> getTokenState
+
+pushIndent :: Int -> P ()
+pushIndent k = mapTokenState (\ (LS i ks cs) -> LS i (Indent k 0 : ks) cs)
+
+pushBrace :: P ()
+pushBrace = mapTokenState (\ (LS i ks cs) -> LS i (Brace : ks) cs)
+
+popLayout :: P ()
+popLayout = mapTokenState (\ (LS i ks cs) -> LS i (drop 1 ks) cs)
 
 lower :: String -> String
 lower = map toLower
@@ -182,7 +206,7 @@ pVersionRange = pVOr
     pVEq  = (VEQSet <$> pVSet) <|< do
       v <- pVersion
       (VEQWild v <$ pStr ".*") <|< pure (VEQ v)
-    pVSet = (pStr "{" *> pCommaList pVersion <* pStr "}")
+    pVSet = pSpaces *> pushBrace *> pChar '{' *> pCommaList pVersion <* pWhite <* pChar '}' <* popLayout
     pVGEHat = (VGEHat <$> pVersion) <|< (VGEHatSet <$> pVSet)
 
 pVOper :: P (Version -> VersionRange)
@@ -255,7 +279,7 @@ pPkg = (,,) <$> pNameW <*> (pSpaces *> pLibs) <*> optional pVersionRange
   where
     pLibs = do
       pColon
-      ((:[]) <$> pNameW) <|< (pStr "{" *> pCommaList pName <* pStr "}")
+      ((:[]) <$> pNameW) <|< (pSpaces *> pushBrace *> pChar '{' *> pCommaList pName <* pWhite <* pChar '}' <* popLayout)
      <|<
       pure []
     pNameW = pWhite *> pIdent
@@ -263,32 +287,31 @@ pPkg = (,,) <$> pNameW <*> (pSpaces *> pLibs) <*> optional pVersionRange
 pField :: P Field
 pField = do
   pWhite
-  pushColumn
+  col <- getColumn
   fn <- lower <$> pFieldName
 --  traceM ("pFieldName fn=" ++ show fn)
   if fn == "if" then do
     cnd <- pCond
-    thn <- pIfBody
+    thn <- pIfBody col
     -- some number of elif
     elifs <- emany $ do
       pWhite
-      pushColumn
+      ecol <- getColumn
       _ <- pKeyWordNC "elif"
       cc <- pCond
-      tt <- pIfBody
+      tt <- pIfBody (min col ecol)
       pure (cc, tt)
     els <- do
       pWhite
-      pushColumn
+      ecol <- getColumn
       _ <- pKeyWordNC "else"
-      fs <- emany pField
-      pFieldSep
-      pure fs
+      pElseBody (min col ecol)
      <|<
       pure []
     let els' = foldr (\ (cc, tt) ee -> [If cc tt ee]) els elifs
     pure $ If cnd thn els'
    else do
+    pushIndent col
     pColon
 --    traceM $ "parser " ++ fn
     let p = getParser fn
@@ -297,8 +320,18 @@ pField = do
 --    traceM ("pField v=" ++ show v)
     pure $ Field fn v
 
-pIfBody :: P [Field]
-pIfBody = pSpaces *> ((pNewLine *> emany pField <* pFieldSep) <|< ([] <$ pChar fieldSep))
+pBracedFields :: P [Field]
+pBracedFields = pWhite *> pushBrace *> pChar '{' *> emany pField <* pWhite <* pChar '}' <* popLayout
+
+pIfBody :: Int -> P [Field]
+pIfBody col =
+      pBracedFields
+  <|< (pushIndent col *> pSpaces *> ((pNewLine *> emany pField <* pFieldSep) <|< ([] <$ pChar fieldSep)))
+
+pElseBody :: Int -> P [Field]
+pElseBody col =
+      pBracedFields
+  <|< (pushIndent col *> emany pField <* pFieldSep)
 
 pCond :: P Cond
 pCond = pCor
@@ -315,10 +348,32 @@ pCond = pCor
 
 pFreeText' :: P String
 pFreeText' = do
-  txt <- satisfyMany (\ c -> c /= end && c /= fieldSep)
+  txt <- pBracedFreeText <|< satisfyMany (\ c -> c /= end && c /= fieldSep)
   let dot "." = ""  -- Single '.' used to make an empty line
       dot s   = s
   pure $ unlines . map (dot . dropWhile (== ' ')) . lines $ txt
+
+pBracedFreeText :: P String
+pBracedFreeText = do
+  pWhite
+  pushBrace
+  pChar '{'
+  txt <- go (0 :: Int) []
+  popLayout
+  pWhite
+  c <- nextToken
+  guard (c == fieldSep || c == end)
+  pure txt
+  where
+    go :: Int -> [String] -> P String
+    go d acc = do
+      s <- satisfyMany (\ c -> c /= '{' && c /= '}' && c /= end)
+      c <- satisfy "'}'" (/= end)
+      case c of
+        '{' -> go (d + 1) ("{" : s : acc)
+        '}' | d == 0    -> pure (concat (reverse (s : acc)))
+            | otherwise -> go (d - 1) ("}" : s : acc)
+        _   -> undefined -- impossible
 
 pFreeText :: P Value
 pFreeText = VItem <$> pFreeText'
@@ -333,7 +388,7 @@ pName :: P Name
 pName = pSpaces *> pIdent
 
 pFields :: P [Field]
-pFields = pSpaces *> pNewLine *> emany pField
+pFields = pBracedFields <|< (pSpaces *> pNewLine *> emany pField)
 
 -- Skip initial NL
 pBoolNL :: P Bool

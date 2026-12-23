@@ -17,6 +17,7 @@ module Text.ParserComb(
   nextToken,
   LastFail(..),
   TokenMachine(..),
+  getTokenState,
   mapTokenState,
   ) where
 import Control.Applicative
@@ -64,6 +65,9 @@ data Prsr tm t a = P (tm -> Res tm t a)
 
 runP :: Prsr tm t a -> (tm -> Res tm t a)
 runP (P p) = p
+
+getTokenState :: Prsr tm t tm
+getTokenState = P (\ tm -> Many [(tm, tm)] noFail)
 
 mapTokenState :: (tm -> tm) -> Prsr tm t ()
 mapTokenState f = P (\ tm -> Many [((), f tm)] noFail)
