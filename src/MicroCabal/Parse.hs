@@ -241,9 +241,6 @@ pOptCommaList p =
     (pStrW "," *> pCommaList' p)   -- it starts with a ',', so it must be comma separated
   <|< pSpaceList p
 
-pVComma :: P Value
-pVComma = VItems <$> pCommaList pItem
-
 pVSpace :: P Value
 pVSpace = VItems <$> pSpaceList pItem
 
@@ -356,6 +353,7 @@ pSection = pWhite *> (
   <|< Section <$> pKeyWordNC "flag"              <*>    pName <*> pFields
   <|< Section <$> pKeyWordNC "test-suite"        <*>    pName <*> pFields
   <|< Section <$> pKeyWordNC "benchmark"         <*>    pName <*> pFields
+  <|< Section <$> pKeyWordNC "custom-setup"      <*>  pure "" <*> pFields
   )
   where libName = pName <|< pure ""
 
@@ -367,9 +365,9 @@ getParser f =
 parsers :: [(FieldName, P Value)]
 parsers =
   [ "asm-options"                    # pVSpace
-  , "asm-sources"                    # pVComma
+  , "asm-sources"                    # pVOptComma
   , "autogen-includes"               # pVOptComma
-  , "autogen-modules"                # pVComma
+  , "autogen-modules"                # pVOptComma
   , "build-depends"                  # pVLibs
   , "build-tool-depends"             # pVLibs  -- ??? pVComma -- XXX
   , "build-tools"                    # pVLibs -- XXX
@@ -378,20 +376,22 @@ parsers =
   , "cc-options"                     # pVOptComma
   , "cmm-sources"                    # pVOptComma
   , "cmm-options"                    # pVOptComma
+  , "code-generators"                # pVOptComma
   , "cpp-options"                    # pVOptComma
   , "cxx-options"                    # pVOptComma
+  , "cxx-sources"                    # pVOptComma
   , "default-extensions"             # pVOptComma
   , "default-language"               # (VItem <$> pItem)
   , "exposed-modules"                # pVOptComma
   , "reexported-modules"             # pVOptComma
   , "exposed"                        # (VBool <$> pBoolNL)
   , "extensions"                     # pVOptComma
-  , "extra-bundled-libraries"        # pVComma
-  , "extra-dynamic-library-flavours" # pVComma
-  , "extra-framework-dirs"           # pVComma
-  , "extra-ghci-libraries"           # pVComma
-  , "extra-lib-dirs"                 # pVComma
-  , "extra-lib-dirs-static"          # pVComma
+  , "extra-bundled-libraries"        # pVOptComma
+  , "extra-dynamic-library-flavours" # pVOptComma
+  , "extra-framework-dirs"           # pVOptComma
+  , "extra-ghci-libraries"           # pVOptComma
+  , "extra-lib-dirs"                 # pVOptComma
+  , "extra-lib-dirs-static"          # pVOptComma
   , "extra-libraries"                # pVOptComma
   , "frameworks"                     # pVOptComma
   , "ghc-options"                    # pVSpace
@@ -405,16 +405,17 @@ parsers =
   , "include-dirs"                   # pVOptComma
   , "includes"                       # pVOptComma
   , "install-includes"               # pVOptComma
-  , "js-sources"                     # pVComma
+  , "js-sources"                     # pVOptComma
   , "ld-options"                     # pVSpace
   , "mhs-options"                    # pVSpace
-  , "mixins"                         # pFreeText -- XXX
+  , "mixins"                         # pFreeTextX -- XXX
   , "nhc98-options"                  # pVSpace
   , "other-extensions"               # pVOptComma
-  , "other-languages"                # (VItem <$> pItem)
+  , "other-languages"                # pVOptComma
   , "other-modules"                  # pVOptComma
-  , "pkgconfig-depends"              # pVComma
-  , "virtual-modules"                # pVComma
+  , "pkgconfig-depends"              # pFreeTextX
+  , "setup-depends"                  # pVLibs
+  , "virtual-modules"                # pVOptComma
   --- library fields
   , "visibility"                     # (VItem <$> pItem)
   --- foreign-library fields
@@ -432,8 +433,8 @@ parsers =
   , "extra-doc-files"                # pVOptComma
   , "extra-source-files"             # pVOptComma
   , "extra-tmp-files"                # pVOptComma
-  , "homepage"                       # (VItem <$> pItem)
-  , "license"                        # (VItem <$> pItem)
+  , "homepage"                       # pFreeTextX
+  , "license"                        # pFreeText
   , "license-file"                   # pVOptComma
   , "license-files"                  # pVOptComma
   , "maintainer"                     # pFreeText
