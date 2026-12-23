@@ -127,7 +127,7 @@ pChar :: Char -> P ()
 pChar c = () <$ satisfy (show c) (c ==)
 
 pFieldSep :: P ()
-pFieldSep = pChar fieldSep
+pFieldSep = pWhite *> pChar fieldSep
 
 pNewLine :: P ()
 pNewLine = pChar '\n'
@@ -268,18 +268,14 @@ pField = do
 --  traceM ("pFieldName fn=" ++ show fn)
   if fn == "if" then do
     cnd <- pCond
-    pNewLine
-    thn <- emany pField
-    pFieldSep
+    thn <- pIfBody
     -- some number of elif
     elifs <- emany $ do
       pWhite
       pushColumn
       _ <- pKeyWordNC "elif"
       cc <- pCond
-      pNewLine
-      tt <- emany pField
-      pFieldSep
+      tt <- pIfBody
       pure (cc, tt)
     els <- do
       pWhite
@@ -300,6 +296,9 @@ pField = do
     pFieldSep
 --    traceM ("pField v=" ++ show v)
     pure $ Field fn v
+
+pIfBody :: P [Field]
+pIfBody = pSpaces *> ((pNewLine *> emany pField <* pFieldSep) <|< ([] <$ pChar fieldSep))
 
 pCond :: P Cond
 pCond = pCor
