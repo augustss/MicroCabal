@@ -243,6 +243,12 @@ pString = do
 pWord :: P Item
 pWord = satisfySome "word" (\ c -> c `notElem` [' ', '\n', ',', end, fieldSep])
 
+pSpaceItem :: P Item
+pSpaceItem = pWhite *> (pString <|< pSpaceWord)
+
+pSpaceWord :: P Item
+pSpaceWord = satisfySome "word" (\ c -> c `notElem` [' ', '\n', end, fieldSep])
+
 pComma :: P ()
 pComma = pWhite *> pChar ','
 
@@ -253,20 +259,17 @@ pCommaList p = (pStrW "," *> esepBy1 p pComma)
 pCommaList' :: P a -> P [a]
 pCommaList' p = esepBy p pComma <* eoptional (pStr ",")
 
-pSpaceList :: P a -> P [a]
-pSpaceList p = esepBy p' pWhite
+pOptCommaList :: P a -> P [a]
+pOptCommaList p =
+    (pStrW "," *> pCommaList' p)   -- it starts with a ',', so it must be comma separated
+  <|< esepBy p' pWhite
   where
     -- sometimes (kan-extensions.cabal) there is a spurious comma,
     -- so allow that
     p' = p <* eoptional (pStrW ",")
 
-pOptCommaList :: P a -> P [a]
-pOptCommaList p =
-    (pStrW "," *> pCommaList' p)   -- it starts with a ',', so it must be comma separated
-  <|< pSpaceList p
-
 pVSpace :: P Value
-pVSpace = VItems <$> pSpaceList pItem
+pVSpace = VItems <$> esepBy pSpaceItem pWhite
 
 pVOptComma :: P Value
 pVOptComma = VItems <$> pOptCommaList pItem
@@ -427,12 +430,12 @@ parsers =
   , "build-tools"                    # pVLibs -- XXX
   , "buildable"                      # (VBool <$> pBoolNL)
   , "c-sources"                      # pVOptComma
-  , "cc-options"                     # pVOptComma
+  , "cc-options"                     # pVSpace
   , "cmm-sources"                    # pVOptComma
-  , "cmm-options"                    # pVOptComma
+  , "cmm-options"                    # pVSpace
   , "code-generators"                # pVOptComma
-  , "cpp-options"                    # pVOptComma
-  , "cxx-options"                    # pVOptComma
+  , "cpp-options"                    # pVSpace
+  , "cxx-options"                    # pVSpace
   , "cxx-sources"                    # pVOptComma
   , "default-extensions"             # pVOptComma
   , "default-language"               # (VItem <$> pItem)
