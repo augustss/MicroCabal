@@ -71,7 +71,7 @@ mhsExists env pkgName = do
 -- they are from GHC.
 builtinPackages :: [(String, Version)]
 builtinPackages = [
---  ("array",     makeVersion [0,5,6,0]),  has its own package
+  ("array",     makeVersion [0,5,8,0]),
   ("base",      makeVersion [4,19,1,0]),
   ("bytestring",makeVersion [0,12,1,0]),
   ("deepseq",   makeVersion [1,4,4,0]),
@@ -253,8 +253,7 @@ mhsPatchName _ nv = nv
 
 mhsPackages :: [(Name, (Name, Version))]
 mhsPackages =
-  [ ("array",  ("array-mhs",  makeVersion [0,5,8,1]))
-  , ("random", ("random-mhs", makeVersion [1,3,2,2]))
+  [ ("random", ("random-mhs", makeVersion [1,3,2,2]))
   ]
 
 -- Temporary hack: undo dependency patching
