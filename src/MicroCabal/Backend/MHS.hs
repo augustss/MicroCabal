@@ -78,7 +78,7 @@ builtinPackages = [
   ("directory", makeVersion [1,3,8,1]),
   ("ghc-compat",makeVersion [0,5,11,0]),
   ("integer-logarithms", makeVersion [1,0,4]),
-  ("hashable",  makeVersion [1,0,0,0]),    -- very rudimentary
+  ("hashable",  makeVersion [1,4,7,0]),
   ("process",   makeVersion [1,6,18,0]),
   ("text",      makeVersion [2,1,1]),
   ("stm",       makeVersion [2,5,3,0])
